@@ -79,6 +79,7 @@ export interface Order {
     id?: string;
     locationId: string;
     referenceId?: string | null;
+    deviceId?: string | null;
     source?: {
         name?: string | null;
     };
@@ -105,4 +106,38 @@ export interface Order {
     totalDiscountMoney?: Money;
     totalTipMoney?: Money;
     totalServiceChargeMoney?: Money;
+}
+
+export const PHYSICAL_TENDER_TYPES: readonly TenderType[] = [
+    "CASH",
+    "CARD",
+    "THIRD_PARTY_CARD",
+    "GIFT_CARD",
+    "NO_SALE",
+    "ACCOUNT",
+    "OTHER",
+] as const;
+
+/**
+ * Whether a tender or tender type represents an in-person till tender.
+ */
+export function isPhysicalTender(
+    tender: Tender | { type: TenderType } | TenderType,
+): boolean {
+    const type = typeof tender === "string" ? tender : tender.type;
+    return PHYSICAL_TENDER_TYPES.includes(type);
+}
+
+export interface OrderListFilters {
+    locationId?: string;
+    deviceId?: string;
+    tenderType?: TenderType;
+    state?: OrderState;
+    from?: string;
+    to?: string;
+}
+
+export interface PhysicalOrderPage {
+    orders: Order[];
+    next_cursor: string | null;
 }
