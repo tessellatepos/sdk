@@ -29,6 +29,8 @@ export type {
     Discount,
     Tender,
     Order,
+    OrderListFilters,
+    PhysicalOrderPage,
     CheckoutMethod,
     CheckoutDetails,
     DeviceType,
@@ -93,7 +95,12 @@ export type {
 export { CURRENCIES, CURRENCY_COUNTRIES } from "./types/currencies.js";
 export type { CurrencyCode } from "./types/currencies.js";
 
-export { CATALOG_CSV_COLUMNS, SALES_CHANNELS } from "./types/index.js";
+export {
+    CATALOG_CSV_COLUMNS,
+    SALES_CHANNELS,
+    PHYSICAL_TENDER_TYPES,
+    isPhysicalTender,
+} from "./types/index.js";
 export { CORE_SCOPES } from "./types/principal.js";
 
 // Core

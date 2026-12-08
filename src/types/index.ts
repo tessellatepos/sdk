@@ -34,7 +34,10 @@ export type {
     Discount,
     Tender,
     Order,
+    OrderListFilters,
+    PhysicalOrderPage,
 } from "./order.js";
+export { PHYSICAL_TENDER_TYPES, isPhysicalTender } from "./order.js";
 
 export type { CheckoutMethod, CheckoutDetails } from "./checkout.js";
 
