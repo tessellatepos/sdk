@@ -1,6 +1,8 @@
 {
     "name": "@tessellatepos/sdk",
     "version": "0.0.3-alpha",
+    "author": "Tessellate POS <tessellate@travisfriesen.ca>",
+    "license": "Apache-2.0",
     "type": "module",
     "main": "lib/src/index.js",
     "types": "lib/src/index.d.ts",
@@ -13,6 +15,9 @@
     "files": [
         "lib"
     ],
+    "publishConfig": {
+        "access": "public"
+    },
     "scripts": {
         "build": "tsc -b",
         "build:data": "node data/scripts/build-countries.mjs && node data/scripts/build-currencies.mjs",
@@ -31,20 +36,17 @@
         "type": "git",
         "url": "git+https://github.com/tessellatepos/sdk.git"
     },
-    "publishConfig": {
-        "access": "public"
-    },
     "devDependencies": {
         "@eslint/js": "^9.39.5",
         "@types/node": "^24.10.9",
         "eslint": "^9.39.5",
         "eslint-config-prettier": "^10.1.8",
         "eslint-plugin-prettier": "^5.5.6",
-        "globals": "^17.11.0",
+        "globals": "^17.13.0",
         "husky": "^9.1.7",
         "jiti": "^2.6.1",
-        "prettier": "^3.9.6",
+        "prettier": "^3.9.9",
         "typescript": "~5.9.3",
-        "typescript-eslint": "^8.68.0"
+        "typescript-eslint": "^8.71.1"
     }
 }
