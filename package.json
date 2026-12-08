@@ -1,6 +1,6 @@
 {
     "name": "@tessellatepos/sdk",
-    "version": "0.0.2-alpha",
+    "version": "0.0.3-alpha",
     "type": "module",
     "main": "lib/src/index.js",
     "types": "lib/src/index.d.ts",
