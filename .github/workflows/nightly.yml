@@ -1,0 +1,54 @@
+name: Nightly SDK
+
+# Every merge to main publishes a nightly build to GitHub Packages under the
+# `nightly` dist-tag, so backend/frontend/plugin-sdk CI can build against
+# unreleased SDK changes. Releases stay manual (npm-publish-github-packages.yml).
+on:
+    push:
+        branches: [main]
+    workflow_dispatch:
+
+concurrency:
+    group: nightly
+    cancel-in-progress: false
+
+jobs:
+    publish:
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            packages: write
+        env:
+            HUSKY: 0
+        steps:
+            - uses: actions/checkout@v7
+            - uses: pnpm/setup@v2
+              with:
+                  version: 11.24.0
+                  runtime: node@26
+                  require-lockfile: true
+                  install: false
+                  cache: true
+            - run: pnpm install --frozen-lockfile --ignore-scripts
+            - run: pnpm lint
+            - run: pnpm run build
+
+            # <package.json version>[.|-]nightly.<run>.g<sha7>, e.g.
+            # 0.0.2-alpha.nightly.12.gb75f61f. The run number keeps nightlies
+            # ordered; the `g` keeps an all-digit sha a valid semver identifier.
+            - name: Set nightly version
+              id: version
+              run: |
+                  base="$(node -p "require('./package.json').version")"
+                  case "$base" in *-*) sep=.;; *) sep=-;; esac
+                  version="${base}${sep}nightly.${GITHUB_RUN_NUMBER}.g${GITHUB_SHA::7}"
+                  npm version "$version" --no-git-tag-version --allow-same-version
+                  echo "version=$version" >> "$GITHUB_OUTPUT"
+                  echo "### Published \`@tessellatepos/sdk@$version\` (nightly)" >> "$GITHUB_STEP_SUMMARY"
+
+            - run: pnpm pack --pack-destination dist-pack
+            - env:
+                  NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+              run: |
+                  echo "//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}" > ~/.npmrc
+                  npm publish ./dist-pack/*.tgz --registry https://npm.pkg.github.com/ --tag nightly
