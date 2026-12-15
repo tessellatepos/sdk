@@ -8,11 +8,15 @@ on:
 jobs:
     check:
         runs-on: ubuntu-latest
+        permissions:
+            contents: read
         env:
             HUSKY: 0
         steps:
-            - uses: actions/checkout@v7
-            - uses: pnpm/setup@v2
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+              with:
+                  persist-credentials: false
+            - uses: pnpm/setup@703c52620218391530e48b9e8870d5c0082e1b9b # v2
               with:
                   version: 11.24.0
                   runtime: node@26
@@ -21,4 +25,5 @@ jobs:
                   cache: true
             - run: pnpm install --frozen-lockfile --ignore-scripts
             - run: pnpm lint
+            - run: node --test .github/scripts/*.test.mjs
             - run: pnpm run build
