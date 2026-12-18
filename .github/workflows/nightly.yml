@@ -1,0 +1,72 @@
+name: Nightly SDK
+
+# Every merge to main publishes a nightly build to GitHub Packages under the
+# `nightly` dist-tag, so backend/frontend/plugin-sdk CI can build against
+# unreleased SDK changes. Releases stay manual (npm-publish-github-packages.yml).
+on:
+    push:
+        branches: [main]
+    workflow_dispatch:
+
+concurrency:
+    group: nightly
+    cancel-in-progress: false
+
+jobs:
+    build:
+        if: github.repository == 'tessellatepos/sdk' && github.ref == 'refs/heads/main'
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+        env:
+            HUSKY: 0
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+              with:
+                  persist-credentials: false
+            - uses: pnpm/setup@703c52620218391530e48b9e8870d5c0082e1b9b # v2
+              with:
+                  version: 11.24.0
+                  runtime: node@26
+                  require-lockfile: true
+                  install: false
+                  cache: true
+            - run: pnpm install --frozen-lockfile --ignore-scripts
+            - run: pnpm lint
+            - run: pnpm run build
+
+            # <package.json version>[.|-]nightly.<run>.g<sha7>, e.g.
+            # 0.0.2-alpha.nightly.12.gb75f61f. The run number keeps nightlies
+            # ordered; the `g` keeps an all-digit sha a valid semver identifier.
+            - name: Set nightly version
+              run: |
+                  base="$(node -p "require('./package.json').version")"
+                  case "$base" in *-*) sep=.;; *) sep=-;; esac
+                  version="${base}${sep}nightly.${GITHUB_RUN_NUMBER}.g${GITHUB_SHA::7}"
+                  npm version "$version" --no-git-tag-version
+            - run: pnpm pack --pack-destination dist-pack
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+              with:
+                  name: nightly
+                  path: dist-pack/*.tgz
+                  if-no-files-found: error
+
+    publish:
+        if: github.repository == 'tessellatepos/sdk' && github.ref == 'refs/heads/main'
+        needs: build
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            packages: write
+        steps:
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+              with:
+                  name: nightly
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+              with:
+                  node-version: 26
+                  registry-url: https://npm.pkg.github.com
+                  scope: "@tessellatepos"
+            - run: npm publish ./*.tgz --registry https://npm.pkg.github.com/ --tag nightly
+              env:
+                  NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
