@@ -78,6 +78,22 @@ describe("Cart line integrity", () => {
         assert.equal(cart.getTotal(), 500n);
     });
 
+    it("treats a null priceMoney like a missing price in getTotal()", () => {
+        const cart = new Cart();
+        cart.addQuantity({
+            id: "null-price",
+            priceMoney: null as unknown as undefined,
+        });
+        assert.equal(cart.getTotal(), 0n);
+
+        cart.addQuantity({
+            id: "priced",
+            priceMoney: { amount: 250n, currency: "CAD" },
+        });
+        assert.equal(cart.getTotal(), 250n);
+        assert.equal(cart.getItems().length, 2);
+    });
+
     it("falls back to itemId when id is empty string", () => {
         const cart = new Cart();
         cart.addQuantity({

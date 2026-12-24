@@ -50,7 +50,7 @@ export class Cart {
     public getTotal(): bigint {
         return this.items.reduce(
             (sum, item) =>
-                item.quantity !== undefined && item.priceMoney !== undefined
+                item.quantity != null && item.priceMoney != null
                     ? sum +
                       BigInt(item.priceMoney.amount) * BigInt(item.quantity)
                     : sum,
