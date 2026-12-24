@@ -24,6 +24,8 @@ jobs:
                   install: false
                   cache: true
             - run: pnpm install --frozen-lockfile --ignore-scripts
+            - run: pnpm run typecheck:tests
             - run: pnpm lint
             - run: node --test .github/scripts/*.test.mjs
+            - run: pnpm test
             - run: pnpm run build

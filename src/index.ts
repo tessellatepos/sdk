@@ -111,6 +111,7 @@ export {
     bigintReplacer,
     stripBigints,
     parseMoney,
+    type Serialized,
 } from "./util/bigintReplacer.js";
 export { validateAddress, type AddressError } from "./util/address.js";
 export {
