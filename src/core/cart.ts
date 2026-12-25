@@ -1,42 +1,61 @@
 import type { CartItem } from "../types/cart.js";
 import type { Money } from "../types/money.js";
 
+function cloneValue<T>(value: T): T {
+    if (value === null || typeof value !== "object") {
+        return value;
+    }
+    if (value instanceof Date) {
+        return new Date(value.getTime()) as unknown as T;
+    }
+    if (Array.isArray(value)) {
+        return value.map((entry) => cloneValue(entry)) as unknown as T;
+    }
+    const copy: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+        copy[k] = cloneValue(v);
+    }
+    return copy as T;
+}
+
 export class Cart {
     protected items: CartItem[];
-    protected total: bigint;
 
     constructor() {
         this.items = [];
-        this.total = 0n;
     }
 
     private getItemKey(item: CartItem): string {
-        return item.id ?? item.itemId ?? "";
+        const key = item.id || item.itemId || "";
+        if (typeof key !== "string" || key.length === 0) {
+            throw new Error("CartItem must have a non-empty id or itemId");
+        }
+        return key;
+    }
+
+    public clone(): Cart {
+        const copy = new Cart();
+        copy.items = this.items.map((item) => cloneValue(item));
+        return copy;
     }
 
     public clearCart() {
         this.items = [];
-        this.total = 0n;
     }
 
-    public getItems() {
-        return this.items.map((item) => ({
-            ...item,
-            priceMoney: item.priceMoney ? { ...item.priceMoney } : undefined,
-            parent: item.parent ? { ...item.parent } : undefined,
-            locationOverrides: item.locationOverrides
-                ? item.locationOverrides.map((o) => ({
-                      ...o,
-                      priceMoney: o.priceMoney
-                          ? { ...o.priceMoney }
-                          : undefined,
-                  }))
-                : undefined,
-        })) as CartItem[];
+    public getItems(): CartItem[] {
+        return this.items.map((item) => cloneValue(item));
     }
 
-    public getTotal() {
-        return this.total;
+    public getTotal(): bigint {
+        return this.items.reduce(
+            (sum, item) =>
+                item.quantity != null && item.priceMoney != null
+                    ? sum +
+                      BigInt(item.priceMoney.amount) * BigInt(item.quantity)
+                    : sum,
+            0n,
+        );
     }
 
     public addQuantity(item: CartItem) {
@@ -46,19 +65,13 @@ export class Cart {
         );
 
         if (!existingItem) {
-            this.items.push({ ...item, quantity: 1n });
+            this.items.push({ ...cloneValue(item), quantity: 1n });
         } else {
             this.items = this.items.map((cartItem) =>
                 this.getItemKey(cartItem) === key
                     ? { ...cartItem, quantity: (cartItem.quantity ?? 0n) + 1n }
                     : cartItem,
             );
-        }
-
-        // Use the stored item's price to keep the running total consistent
-        const priceItem = existingItem ?? item;
-        if (priceItem.priceMoney !== undefined) {
-            this.total += BigInt(priceItem.priceMoney.amount);
         }
     }
 
@@ -80,22 +93,18 @@ export class Cart {
                           }
                         : cartItem,
                 );
-                // Use the stored item's price for consistency
-                if (existingItem.priceMoney !== undefined) {
-                    this.total -= BigInt(existingItem.priceMoney.amount);
-                }
             }
         }
     }
 
     public setItemPrice(item: CartItem, priceMoney: Money) {
         const key = this.getItemKey(item);
+        const ownedPrice = cloneValue(priceMoney);
         this.items = this.items.map((cartItem) =>
             this.getItemKey(cartItem) === key
-                ? { ...cartItem, priceMoney: { ...priceMoney } }
+                ? { ...cartItem, priceMoney: ownedPrice }
                 : cartItem,
         );
-        this.recalculateCart();
     }
 
     public removeItem(item: CartItem) {
@@ -103,24 +112,5 @@ export class Cart {
         this.items = this.items.filter(
             (cartItem) => this.getItemKey(cartItem) !== key,
         );
-        this.recalculateCart();
-    }
-
-    private recalculateCart() {
-        let newTotal: bigint = 0n;
-        if (this.items.length === 0) {
-            this.total = 0n;
-        } else {
-            for (const item of this.items) {
-                if (
-                    item.quantity !== undefined &&
-                    item.priceMoney !== undefined
-                ) {
-                    newTotal +=
-                        BigInt(item.priceMoney.amount) * BigInt(item.quantity);
-                }
-            }
-            this.total = BigInt(newTotal);
-        }
     }
 }
