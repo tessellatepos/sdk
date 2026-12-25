@@ -5,6 +5,23 @@ export const bigintReplacer = (_: string, v: unknown) =>
     typeof v === "bigint" ? v.toString() : v;
 
 /**
+ * Maps a domain type to its JSON-serialized wire shape: `bigint` and `Date`
+ * become `string` recursively through objects, arrays, optional fields, and
+ * nullable unions.
+ */
+export type Serialized<T> = T extends bigint
+    ? string
+    : T extends Date
+      ? string
+      : T extends readonly (infer U)[]
+        ? T extends (infer V)[]
+            ? Serialized<V>[]
+            : readonly Serialized<U>[]
+        : T extends object
+          ? { [K in keyof T]: Serialized<T[K]> }
+          : T;
+
+/**
  * Recursively converts bigints (e.g. Money amounts, item quantities) into
  * strings, so the value can round-trip through JSON — over the wire, into
  * jsonb storage, etc. — without a "Do not know how to serialize a BigInt"
@@ -12,7 +29,7 @@ export const bigintReplacer = (_: string, v: unknown) =>
  * @param value the value to strip bigints from
  * @returns a deep copy of value with every bigint replaced by its string form
  */
-export function stripBigints<T>(value: T): T | null {
+export function stripBigints<T>(value: T): Serialized<T> | null {
     if (value === undefined) {
         return null;
     }
