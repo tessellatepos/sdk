@@ -104,7 +104,7 @@ export {
 export { CORE_SCOPES } from "./types/principal.js";
 
 // Core
-export { Cart } from "./core/cart.js";
+export { Cart, getCartLineKey } from "./core/cart.js";
 
 // Utilities
 export {

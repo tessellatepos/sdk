@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { Cart } from "./cart.js";
+import { Cart, getCartLineKey } from "./cart.js";
 import type { CartItem } from "../types/cart.js";
 
 function sumLines(cart: Cart): bigint {
@@ -35,10 +35,12 @@ describe("Cart line integrity", () => {
         a.priceMoney!.amount = 200n;
         cart.addQuantity(a);
 
-        assert.equal(cart.getTotal(), 200n);
-        assert.equal(sumLines(cart), 200n);
+        // The second add is a different price, so a second line.
+        assert.equal(cart.getTotal(), 300n);
+        assert.equal(sumLines(cart), 300n);
         assert.equal(cart.getItems()[0].priceMoney?.amount, 100n);
-        assert.equal(cart.getItems()[0].quantity, 2n);
+        assert.equal(cart.getItems()[0].quantity, 1n);
+        assert.equal(cart.getItems()[1].priceMoney?.amount, 200n);
     });
 
     it("rejects items with neither id nor itemId before mutating the cart", () => {
@@ -103,7 +105,7 @@ describe("Cart line integrity", () => {
         });
         cart.addQuantity({
             itemId: "var-1",
-            priceMoney: { amount: 999n, currency: "CAD" },
+            priceMoney: { amount: 250n, currency: "CAD" },
         });
         assert.equal(cart.getItems().length, 1);
         assert.equal(cart.getItems()[0].quantity, 2n);
@@ -168,7 +170,7 @@ describe("Cart line integrity", () => {
         });
         cart.addQuantity({
             id: "a",
-            priceMoney: { amount: 250n, currency: "CAD" },
+            priceMoney: { amount: 100n, currency: "CAD" },
         });
         assert.equal(cart.getTotal(), 200n);
 
@@ -233,26 +235,194 @@ describe("Cart line integrity", () => {
         assert.equal(shallowCopy.getItems().length, 1);
     });
 
+    it("keeps one line per price and acts on the line it is given", () => {
+        const cart = new Cart();
+        const at = (amount: bigint, currency: "CAD" | "USD" = "CAD") => ({
+            id: "v",
+            priceMoney: { amount, currency },
+        });
+        cart.addQuantity(at(500n));
+        cart.addQuantity(at(700n));
+        cart.addQuantity(at(500n));
+        cart.addQuantity(at(500n, "USD"));
+
+        assert.deepEqual(
+            cart.getItems().map((i) => [i.priceMoney?.currency, i.quantity]),
+            [
+                ["CAD", 2n],
+                ["CAD", 1n],
+                ["USD", 1n],
+            ],
+        );
+        assert.equal(cart.getTotal(), 2200n);
+
+        cart.removeQuantity(at(500n));
+        assert.deepEqual(
+            cart.getItems().map((i) => i.quantity),
+            [1n, 1n, 1n],
+        );
+        cart.removeItem(at(700n));
+        assert.deepEqual(
+            cart.getItems().map((i) => i.priceMoney?.amount),
+            [500n, 500n],
+        );
+        cart.removeQuantity(at(500n, "USD"));
+        assert.equal(cart.getItems().length, 1);
+        assert.equal(cart.getTotal(), 500n);
+    });
+
+    it("lets a bare item act on the first line with its key", () => {
+        const cart = new Cart();
+        cart.addQuantity({
+            id: "v",
+            priceMoney: { amount: 500n, currency: "CAD" },
+        });
+        cart.addQuantity({
+            id: "v",
+            priceMoney: { amount: 700n, currency: "CAD" },
+        });
+
+        cart.setItemPrice({ id: "v" }, { amount: 900n, currency: "CAD" });
+        assert.deepEqual(
+            cart.getItems().map((i) => i.priceMoney?.amount),
+            [900n, 700n],
+        );
+        cart.removeQuantity({ id: "v" });
+        assert.deepEqual(
+            cart.getItems().map((i) => i.priceMoney?.amount),
+            [700n],
+        );
+        cart.removeItem({ id: "v" });
+        assert.equal(cart.getItems().length, 0);
+    });
+
+    it("lets a bare addQuantity raise an existing line, and start one only when none exists", () => {
+        const cart = new Cart();
+        cart.addQuantity({
+            id: "v",
+            priceMoney: { amount: 500n, currency: "CAD" },
+        });
+        cart.addQuantity({
+            id: "v",
+            priceMoney: { amount: 700n, currency: "CAD" },
+        });
+
+        cart.addQuantity({ id: "v" });
+        assert.deepEqual(
+            cart.getItems().map((i) => [i.priceMoney?.amount, i.quantity]),
+            [
+                [500n, 2n],
+                [700n, 1n],
+            ],
+        );
+        assert.equal(cart.getTotal(), 1700n);
+
+        cart.addQuantity({ id: "other" });
+        assert.equal(cart.getItems().length, 3);
+        cart.addQuantity({ id: "other" });
+        assert.equal(cart.getItems().length, 3);
+        assert.equal(cart.getItems()[2].quantity, 2n);
+    });
+
+    it("merges lines when setItemPrice lands on another line's price", () => {
+        const cart = new Cart();
+        const at = (amount: bigint) => ({
+            id: "v",
+            priceMoney: { amount, currency: "CAD" as const },
+        });
+        cart.addQuantity(at(500n));
+        cart.addQuantity(at(500n));
+        cart.addQuantity(at(700n));
+
+        cart.setItemPrice(at(700n), { amount: 500n, currency: "CAD" });
+        const items = cart.getItems();
+        assert.equal(items.length, 1);
+        assert.equal(items[0].quantity, 3n);
+        assert.equal(cart.getTotal(), 1500n);
+
+        // Setting a line to its own price changes nothing.
+        cart.setItemPrice(at(500n), { amount: 500n, currency: "CAD" });
+        assert.equal(cart.getItems()[0].quantity, 3n);
+        // An unknown line is left alone.
+        cart.setItemPrice(at(123n), { amount: 1n, currency: "CAD" });
+        assert.equal(cart.getTotal(), 1500n);
+    });
+
+    it("gives every line a distinct, stable key", () => {
+        const a = {
+            id: "v",
+            priceMoney: { amount: 500n, currency: "CAD" as const },
+        };
+        assert.equal(getCartLineKey(a), getCartLineKey({ ...a, quantity: 4n }));
+        const keys = [
+            getCartLineKey(a),
+            getCartLineKey({
+                ...a,
+                priceMoney: { amount: 501n, currency: "CAD" },
+            }),
+            getCartLineKey({
+                ...a,
+                priceMoney: { amount: 500n, currency: "USD" },
+            }),
+            getCartLineKey({ id: "v" }),
+            getCartLineKey({ id: 'v","CAD","500' }),
+        ];
+        assert.equal(new Set(keys).size, keys.length);
+        assert.throws(() => getCartLineKey({}), /id|itemId/i);
+
+        const cart = new Cart();
+        cart.addQuantity(a);
+        cart.addQuantity({
+            ...a,
+            priceMoney: { amount: 700n, currency: "CAD" },
+        });
+        const lineKeys = cart.getItems().map(getCartLineKey);
+        assert.equal(new Set(lineKeys).size, 2);
+        assert.deepEqual(cart.clone().getItems().map(getCartLineKey), lineKeys);
+    });
+
     it("matches an independent integer ledger across a seeded random operation sequence", () => {
         const rng = makeRng(20261224);
         const cart = new Cart();
-        const ledger = new Map<string, { qty: bigint; price: bigint }>();
-        const ids = ["a", "b", "c", "d", "e"];
+        // Insertion-ordered lines keyed by item and price.
+        type Line = { id: string; price: bigint | null; qty: bigint };
+        const ledger = new Map<string, Line>();
+        const ids = ["a", "b", "c"];
+        const prices = [100n, 250n, 999n];
+        const lk = (id: string, price: bigint | null) => `${id}/${price}`;
 
         const expectedTotal = () => {
             let total = 0n;
             for (const entry of ledger.values()) {
-                total += entry.qty * entry.price;
+                total += entry.qty * (entry.price ?? 0n);
             }
             return total;
         };
+        const firstWithId = (id: string) =>
+            [...ledger.values()].find((e) => e.id === id);
 
-        for (let step = 0; step < 300; step++) {
+        for (let step = 0; step < 600; step++) {
             const id = ids[Math.floor(rng() * ids.length)];
-            const price = BigInt(Math.floor(rng() * 5000));
-            const op = Math.floor(rng() * 5);
+            const price = prices[Math.floor(rng() * prices.length)];
+            const newPrice = prices[Math.floor(rng() * prices.length)];
+            const op = Math.floor(rng() * 6);
+            // Half the adds, removals and reprices pass a bare item (no price).
+            const bare = rng() < 0.5;
+            const ref: CartItem = bare
+                ? { id }
+                : { id, priceMoney: { amount: price, currency: "CAD" } };
+            const target = bare ? firstWithId(id) : ledger.get(lk(id, price));
 
-            if (op === 0 || op === 1) {
+            if (op === 1 && bare) {
+                // A bare add raises the first line with the key, or starts an
+                // unpriced line when there is none.
+                cart.addQuantity(ref);
+                if (target) {
+                    target.qty += 1n;
+                } else {
+                    ledger.set(lk(id, null), { id, price: null, qty: 1n });
+                }
+            } else if (op === 0 || op === 1) {
                 const input: CartItem = {
                     id,
                     priceMoney: { amount: price, currency: "CAD" },
@@ -261,51 +431,75 @@ describe("Cart line integrity", () => {
                 // Mutate input right after add to catch any aliasing leak
                 input.priceMoney!.amount = price + 777n;
 
-                const cur = ledger.get(id);
+                const cur = ledger.get(lk(id, price));
                 if (!cur) {
-                    ledger.set(id, { qty: 1n, price });
+                    ledger.set(lk(id, price), { id, price, qty: 1n });
                 } else {
                     cur.qty += 1n;
                 }
             } else if (op === 2) {
-                cart.removeQuantity({ id });
-                const cur = ledger.get(id);
-                if (cur) {
-                    if (cur.qty <= 1n) {
-                        ledger.delete(id);
+                cart.removeQuantity(ref);
+                if (target) {
+                    if (target.qty <= 1n) {
+                        ledger.delete(lk(target.id, target.price));
                     } else {
-                        cur.qty -= 1n;
+                        target.qty -= 1n;
                     }
                 }
             } else if (op === 3) {
-                const newPrice = { amount: price, currency: "CAD" as const };
-                cart.setItemPrice({ id }, newPrice);
-                newPrice.amount = price + 333n;
-                const cur = ledger.get(id);
-                if (cur) {
-                    cur.price = price;
+                const money = { amount: newPrice, currency: "CAD" as const };
+                cart.setItemPrice(ref, money);
+                money.amount = newPrice + 333n;
+                if (target && target.price !== newPrice) {
+                    // The repriced line keeps its position; a line already at
+                    // the new price is folded into it.
+                    const dest = ledger.get(lk(id, newPrice));
+                    const oldKey = lk(target.id, target.price);
+                    const rebuilt: [string, Line][] = [];
+                    for (const [k, e] of ledger.entries()) {
+                        if (k === oldKey) {
+                            rebuilt.push([
+                                lk(id, newPrice),
+                                {
+                                    ...e,
+                                    price: newPrice,
+                                    qty: e.qty + (dest?.qty ?? 0n),
+                                },
+                            ]);
+                        } else if (e !== dest) {
+                            rebuilt.push([k, e]);
+                        }
+                    }
+                    ledger.clear();
+                    for (const [k, e] of rebuilt) ledger.set(k, e);
                 }
-            } else if (op === 4 && rng() < 0.15) {
+            } else if (op === 4 && rng() < 0.3) {
                 cart.clearCart();
                 ledger.clear();
-            } else {
-                cart.removeItem({ id });
-                ledger.delete(id);
+            } else if (op === 5) {
+                cart.removeItem(ref);
+                if (target) ledger.delete(lk(target.id, target.price));
             }
 
             assert.equal(cart.getTotal(), expectedTotal(), `step ${step}`);
             assert.equal(sumLines(cart), expectedTotal(), `step ${step} sum`);
+            const lines = cart.getItems();
+            assert.equal(lines.length, ledger.size, `step ${step} line count`);
             assert.equal(
-                cart.getItems().length,
-                ledger.size,
-                `step ${step} line count`,
+                new Set(lines.map(getCartLineKey)).size,
+                lines.length,
+                `step ${step} line keys are unique`,
             );
-            for (const item of cart.getItems()) {
-                const entry = ledger.get(item.id!);
-                assert.ok(entry, `step ${step} unexpected item ${item.id}`);
-                assert.equal(item.quantity, entry.qty);
-                assert.equal(item.priceMoney?.amount, entry.price);
-            }
+            const expected = [...ledger.values()];
+            lines.forEach((line, i) => {
+                assert.equal(line.id, expected[i].id, `step ${step} order`);
+                assert.equal(line.quantity, expected[i].qty, `step ${step}`);
+                assert.equal(
+                    line.priceMoney?.amount ?? null,
+                    expected[i].price,
+                    `step ${step} price`,
+                );
+            });
         }
     });
 });
