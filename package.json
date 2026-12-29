@@ -1,6 +1,7 @@
 {
     "name": "@tessellatepos/sdk",
     "version": "0.0.3-alpha",
+    "description": "Provider-agnostic point-of-sale types, cart, money and address helpers for Tessellate POS.",
     "author": "Tessellate POS <tessellate@travisfriesen.ca>",
     "license": "Apache-2.0",
     "type": "module",
